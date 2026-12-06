@@ -1144,6 +1144,21 @@ const ReportGeneration = () => {
   const [editReport, setEditReport] = useState(null);   // report being edited (from history)
   const [refreshing, setRefreshing] = useState(false);
   const historyKey = useRef(0); // force history re-mount on save
+  // AI is hidden unless the main backend affirmatively reports it's available
+  // (GET /api/grok/status). Fails closed: hidden while loading or on error.
+  const [aiEnabled, setAiEnabled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    axios.get(`${API}/api/grok/status`)
+      .then(({ data }) => { if (!cancelled) setAiEnabled(Boolean(data?.enabled)); })
+      .catch(() => { if (!cancelled) setAiEnabled(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const visibleTabs = aiEnabled ? TABS : TABS.filter(t => t.key !== 'ai');
+  // A persisted 'ai' tab from an earlier session falls back to the manual editor.
+  const activeTab = tab === 'ai' && !aiEnabled ? 'manual' : tab;
 
   useEffect(() => {
     writeJson(REPORT_TAB_KEY, tab);
@@ -1176,7 +1191,7 @@ const ReportGeneration = () => {
             Report Generation
           </h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-            Write manually or let AI build your report from tasks
+            {aiEnabled ? 'Write manually or let AI build your report from tasks' : 'Write and manage your reports'}
           </p>
         </div>
         <button onClick={refresh} disabled={refreshing}
@@ -1191,10 +1206,10 @@ const ReportGeneration = () => {
 
       {/* Tabs */}
       <div className="flex border-b" style={{ borderColor: 'var(--border-color)' }}>
-        {TABS.map(t => (
+        {visibleTabs.map(t => (
           <button key={t.key} onClick={() => { setTab(t.key); if (t.key !== 'manual') setEditReport(null); }}
             className="flex items-center gap-2 px-6 py-3.5 text-sm font-bold border-b-2 transition-all"
-            style={tab === t.key
+            style={activeTab === t.key
               ? { borderColor: 'var(--brand-primary)', color: 'var(--brand-primary)' }
               : { borderColor: 'transparent', color: 'var(--text-secondary)' }}>
             <t.icon className="w-4 h-4" />
@@ -1205,10 +1220,10 @@ const ReportGeneration = () => {
 
       {/* Content */}
       <AnimatePresence mode="wait">
-        <motion.div key={tab + (editReport?._id || '')}
+        <motion.div key={activeTab + (editReport?._id || '')}
           initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}>
-          {tab === 'manual' && (
+          {activeTab === 'manual' && (
             <ManualEditor
               user={user}
               tasks={tasks}
@@ -1217,14 +1232,14 @@ const ReportGeneration = () => {
               onCancel={() => setEditReport(null)}
             />
           )}
-          {tab === 'ai' && (
+          {activeTab === 'ai' && (
             <AIGenerator
               user={user}
               tasks={tasks}
               onSaved={goHistory}
             />
           )}
-          {tab === 'history' && (
+          {activeTab === 'history' && (
             <ReportHistory
               key={historyKey.current}
               user={user}
